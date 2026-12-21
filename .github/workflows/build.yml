@@ -133,6 +133,14 @@ jobs:
           Write-Host "Importacoes atualizadas:"
           Select-String -Path $header -Pattern '#import'
 
+          # Excel 2016 exposes Formula, not Formula2 (dynamic-array COM API).
+          $rangeFile = Join-Path (Get-Location) 'external/xloil/src/xlOil-COM/API/ExcelRange.cpp'
+          $rangeCode = Get-Content $rangeFile -Raw
+          $rangeCode = $rangeCode -creplace '\bPutFormula2\b', 'PutFormula'
+          $rangeCode = $rangeCode -creplace '\bFormula2\b', 'Formula'
+          Set-Content $rangeFile -Value $rangeCode -Encoding UTF8
+          Write-Host 'Excel 2016 COM formula compatibility applied.'
+
           pwsh -File tools/build_xloil.ps1 -Platform x64
 
           if ($LASTEXITCODE -ne 0) {
