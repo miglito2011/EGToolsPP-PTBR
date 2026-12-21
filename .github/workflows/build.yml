@@ -2,6 +2,9 @@ name: Compilar EGTools++ PT-BR
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/build.yml
 
 permissions:
   contents: read
@@ -87,7 +90,10 @@ jobs:
               throw "Falha ao selecionar versao do xlOil"
           }
 
-          $header = "external/xloil/include/xlOil/ExcelTypeLib.h"
+          $header = (Get-ChildItem external/xloil -Recurse -File -Filter ExcelTypeLib.h | Select-Object -First 1).FullName
+          if (-not $header) { throw "ExcelTypeLib.h nao encontrado" }
+          Write-Host "Header: $header"
+          Get-Content $header
 
           $folder = Join-Path `
               $env:GITHUB_WORKSPACE "typelibs/OfficeTypeLibs"
@@ -109,13 +115,14 @@ jobs:
                   throw "Biblioteca nao encontrada: $path"
               }
 
-              $pattern = 'libid:\{?' + [regex]::Escape($id) + '\}?'
+              $pattern = '"libid:\{?' + [regex]::Escape($id) + '\}?"(?:\s+version\("[^"]+"\))?'
 
               if ($content -notmatch $pattern) {
-                  throw "Importacao nao localizada: $id"
+                  Write-Host "Importacao nao localizada: $id; mantendo registro COM"
+                  continue
               }
 
-              $content = $content -replace $pattern, $path
+              $content = $content -replace $pattern, ('"' + $path + '"')
 
               Write-Host "Importacao corrigida: $path"
           }
@@ -166,5 +173,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: EGTools-PTBR-x64
+          retention-days: 3
           path: source/EGToolsPP-1.8.253-ptBR/dist/*.xll
           if-no-files-found: error
