@@ -25,6 +25,124 @@ jobs:
             -Path "EGToolsPP-1.8.253-ptBR-preview-source.zip" `
             -DestinationPath "source" -Force
 
+      - name: Registrar somente funcoes em portugues
+        shell: pwsh
+        working-directory: source/EGToolsPP-1.8.253-ptBR
+        run: |
+          @'
+          from pathlib import Path
+          
+          def edit(path, fn):
+              p = Path(path)
+              old = p.read_text(encoding="utf-8-sig")
+              new = fn(old)
+              assert new != old, path
+              p.write_text(new, encoding="utf-8")
+          
+          def replace(s, a, b):
+              assert s.count(a) == 1, a
+              return s.replace(a,b,1)
+          
+          def region(s, a, b, new):
+              assert s.count(a) == 1, a
+              start = s.index(a)
+              end = s.index(b,start)
+              return s[:start] + new + s[end:]
+          
+          edit("src/core/Registry.h", lambda s: region(s,
+              "        // EG.<F> / x<F> / <F> per host",
+              "        // NOTE: we do NOT register",
+              """        const auto alias = ptBrAliasFor(bareName);
+                  if (alias.empty() || hasNativeFunction(bareName)) return;
+                  detail::registerOne(alias, bareName,
+                                      detail::namedUdf(alias, std::forward<TFunc>(fn)),
+                                      macro, threadsafe);
+          
+          """))
+          edit("src/core/Registry.cpp", lambda s: region(s,
+              "        registerRawNamed(bareName, registeredName(bareName)",
+              "    void registerFunctions()",
+              """        const auto alias = ptBrAliasFor(bareName);
+                  if (alias.empty() || hasNativeFunction(bareName)) return;
+                  registerRawNamed(bareName, alias, std::move(fn), macro, threadsafe);
+              }
+          
+          """))
+          edit("src/core/Version.cpp", lambda s: replace(replace(s,
+              '#include "Version.h"', '#include "Version.h"\n#include "PtBrAliases.h"'),
+              '        if (hasNativeFunction(bareName)) return L"EG." + bareName;',
+              '        const auto alias = ptBrAliasFor(bareName);\n        if (!alias.empty() && !hasNativeFunction(bareName)) return alias;\n        if (hasNativeFunction(bareName)) return L"EG." + bareName;'))
+          edit("src/intellisense/Catalog.cpp", lambda s: region(s,
+              "        // Same prefix-stripping as lookupFunction",
+              "\n    }\n}",
+              """        const auto canonical = egtools::core::ptBrCanonicalFor(name);
+                  if (canonical.empty() || egtools::core::hasNativeFunction(canonical))
+                      return false;
+                  return lookupFunction(name, out);"""))
+          edit("CMakeLists.txt", lambda s: replace(s, "  src/functions/Spike.cpp\n", ""))
+          edit("src/ribbon/Convert.cpp", lambda s: region(replace(s,
+              '#include "../core/Version.h"', '#include "../core/Version.h"\n#include "../core/PtBrAliases.h"'),
+              "            for (const auto& F : core::shadowedFunctionNames())",
+              "            return plan;",
+              """            for (const auto& entry : core::ptBrAliases)
+                      {
+                          const std::wstring F(entry.canonical);
+                          const std::wstring alias(entry.alias);
+                          TokenRule r{ F, {}, false };
+                          auto add = [&r](std::wstring from, std::wstring to)
+                          {
+                              if (!from.empty())
+                                  r.repl.push_back({from, to, upperOf(from)});
+                          };
+                          plan.udfSrcUpper.insert(alias);
+                          plan.udfSrcUpper.insert(F);
+                          plan.udfSrcUpper.insert(L"EG." + F);
+                          if (core::needsXPrefix(F)) plan.udfSrcUpper.insert(L"X" + F);
+                          if (toCompat && !core::hasNativeFunction(F))
+                          {
+                              add(core::storedName(F), alias);
+                              add(L"EG." + F, alias);
+                              if (core::needsXPrefix(F)) add(L"x" + F, alias);
+                              add(F, alias);
+                          }
+                          else if (!toCompat && convertsToNative(F))
+                          {
+                              add(alias, F);
+                              add(L"EG." + F, F);
+                              if (core::needsXPrefix(F)) add(L"x" + F, F);
+                              r.retokenBare = true;
+                              plan.nativeUpper.push_back(F);
+                          }
+                          if (!r.repl.empty() || r.retokenBare)
+                              plan.rules.push_back(std::move(r));
+                      }
+          """))
+          edit("src/ribbon/Convert.cpp", lambda s: region(region(s,
+              '            if (fu.find(L"GROUPBY")',
+              '            // Class E IMAGE, Direction B', ''),
+              '            if (fu.find(L"_XLPM.")',
+              '            // Direction B:', ''))
+          edit("src/ribbon/Convert.cpp", lambda s: replace(s,
+              '            for (auto& c : s) c = (wchar_t)std::towupper(c);\n            return s;',
+              '            return core::ptBrUpper(std::move(s));'))
+          edit("src/ribbon/commands/CmdUtil.cpp", lambda s: region(replace(s,
+              '#include "../../core/Version.h"', '#include "../../core/Version.h"\n#include "../../core/PtBrAliases.h"'),
+              "            for (const auto& name : egtools::core::shadowedFunctionNames())",
+              "            auto referencesUdf",
+              """            for (const auto& entry : egtools::core::ptBrAliases)
+                          if (!egtools::core::hasNativeFunction(std::wstring(entry.canonical)))
+                              tokens.insert(std::wstring(entry.alias));
+          
+                      static const std::wregex ident(LR"(([A-Za-z_À-ÖØ-öø-ÿ][A-Za-z0-9_.À-ÖØ-öø-ÿ]*)\\s*\\()");
+          """))
+          edit("src/ribbon/commands/CmdUtil.cpp", lambda s: replace(s,
+              '                    for (auto& ch : name) ch = towupper(ch);',
+              '                    name = egtools::core::ptBrUpper(std::move(name));'))
+          print("PT-BR-only registration and compatibility rules applied.")
+          '@ | Set-Content -Path ptbr_only.py -Encoding utf8
+          python ptbr_only.py
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao limitar funcoes PT-BR" }
+
       - name: Registrar bibliotecas COM do Office
         shell: pwsh
         run: |
@@ -180,7 +298,7 @@ jobs:
       - name: Disponibilizar suplemento
         uses: actions/upload-artifact@v4
         with:
-          name: EGTools-PTBR-x64
+          name: EGTools-PTBR-only-x64
           retention-days: 3
           path: source/EGToolsPP-1.8.253-ptBR/dist/*.xll
           if-no-files-found: error
