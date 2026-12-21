@@ -67,10 +67,60 @@ jobs:
               Write-Host "Registrado com sucesso: $file"
           }
 
-      - name: Compilar xlOil
+     - name: Compilar xlOil
         shell: pwsh
         working-directory: source/EGToolsPP-1.8.253-ptBR
         run: |
+          New-Item -ItemType Directory -Force `
+            -Path "external" | Out-Null
+
+          git clone https://gitlab.com/stevecu/xloil.git external/xloil
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Falha ao baixar xlOil"
+          }
+
+          git -C external/xloil checkout a527de1742cf38f9721425aa9e1e42b18a8797bb
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Falha ao selecionar versao do xlOil"
+          }
+
+          $header = "external/xloil/include/xlOil/ExcelTypeLib.h"
+
+          $folder = Join-Path $env:GITHUB_WORKSPACE "typelibs/OfficeTypeLibs"
+
+          $imports = @{
+              "2DF8D04C-5BFA-101B-BDE5-00AA0044DE52" = "MSO_1.tlb"
+              "0002E157-0000-0000-C000-000000000046" = "VBE6EXT.OLB"
+              "00020813-0000-0000-C000-000000000046" = "EXCEL_1.tlb"
+          }
+
+          $content = Get-Content $header -Raw
+
+          foreach ($id in $imports.Keys) {
+              $path = (Join-Path $folder $imports[$id]).Replace('\', '/')
+
+              if (-not (Test-Path $path)) {
+                  throw "Biblioteca nao encontrada: $path"
+              }
+
+              $pattern = 'libid:\{?' + [regex]::Escape($id) + '\}?'
+
+              if ($content -notmatch $pattern) {
+                  throw "Importacao nao localizada: $id"
+              }
+
+              $content = $content -replace $pattern, $path
+
+              Write-Host "Importacao corrigida: $path"
+          }
+
+          Set-Content $header -Value $content -Encoding UTF8
+
+          Write-Host "Importacoes atualizadas:"
+          Select-String -Path $header -Pattern '#import'
+
           pwsh -File tools/build_xloil.ps1 -Platform x64
 
       - name: Configurar CMake
