@@ -1,54 +1,45 @@
-name: Compilar EGTools++ PT-BR
-
-on:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  build:
-    runs-on: windows-2022
-    timeout-minutes: 60
-
-    steps:
-      - name: Baixar repositorio
-        uses: actions/checkout@v4
-
-      - name: Extrair codigo-fonte
+      - name: Registrar bibliotecas COM do Office
         shell: pwsh
         run: |
-          Expand-Archive `
-            -Path "EGToolsPP-1.8.253-ptBR-preview-source.zip" `
-            -DestinationPath "source" -Force
+          Expand-Archive -Path "OfficeTypeLibs.zip" `
+            -DestinationPath "typelibs" -Force
 
-      - name: Compilar xlOil
-        shell: pwsh
-        working-directory: source/EGToolsPP-1.8.253-ptBR
-        run: |
-          pwsh -File tools/build_xloil.ps1 -Platform x64
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
 
-      - name: Configurar CMake
-        shell: pwsh
-        working-directory: source/EGToolsPP-1.8.253-ptBR
-        run: |
-          $toolchain = Join-Path $env:VCPKG_INSTALLATION_ROOT "scripts/buildsystems/vcpkg.cmake"
+          public class OfficeTypeLib
+          {
+              [DllImport("oleaut32.dll", CharSet = CharSet.Unicode)]
+              public static extern int LoadTypeLibEx(
+                  string file,
+                  int regkind,
+                  out IntPtr typelib);
+          }
+          '@
 
-          cmake -S . -B build/x64 `
-            -G "Visual Studio 17 2022" `
-            -A x64 `
-            "-DCMAKE_TOOLCHAIN_FILE=$toolchain" `
-            -DVCPKG_MANIFEST_MODE=ON `
-            -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          $files = @(
+            "MSO_1.tlb",
+            "VBE6EXT.OLB",
+            "EXCEL_1.tlb"
+          )
 
-      - name: Compilar EGTools++
-        working-directory: source/EGToolsPP-1.8.253-ptBR
-        run: |
-          cmake --build build/x64 --config Release --parallel 2
+          foreach ($file in $files) {
+              $path = (Resolve-Path "typelibs/OfficeTypeLibs/$file").Path
 
-      - name: Disponibilizar suplemento
-        uses: actions/upload-artifact@v4
-        with:
-          name: EGTools-PTBR-x64
-          path: source/EGToolsPP-1.8.253-ptBR/dist/*.xll
-          if-no-files-found: error
+              $ptr = [IntPtr]::Zero
+
+              $result = [OfficeTypeLib]::LoadTypeLibEx(
+                  $path, 1, [ref]$ptr
+              )
+
+              if ($result -ne 0) {
+                  throw "Falha ao registrar $file`: $result"
+              }
+
+              if ($ptr -ne [IntPtr]::Zero) {
+                  [void][Runtime.InteropServices.Marshal]::Release($ptr)
+              }
+
+              Write-Host "Registrado com sucesso: $file"
+          }
