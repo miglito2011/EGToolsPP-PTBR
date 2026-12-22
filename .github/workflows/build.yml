@@ -49,6 +49,10 @@ jobs:
               end = s.index(b,start)
               return s[:start] + new + s[end:]
           
+          # LET already has PT-BR metadata; use the legacy-safe xLET name.
+          edit("src/core/PtBrAliases.h", lambda s: replace(s,
+              '{L"MINIFS", L"MÍNIMOSES"},',
+              '{L"MINIFS", L"MÍNIMOSES"}, {L"LET", L"XLET"},'))
           edit("src/core/Registry.h", lambda s: region(s,
               "        // EG.<F> / x<F> / <F> per host",
               "        // NOTE: we do NOT register",
