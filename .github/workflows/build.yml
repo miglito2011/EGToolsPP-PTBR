@@ -53,6 +53,25 @@ jobs:
           edit("src/core/PtBrAliases.h", lambda s: replace(s,
               '{L"MINIFS", L"MÍNIMOSES"},',
               '{L"MINIFS", L"MÍNIMOSES"}, {L"LET", L"LET"},'))
+          # Diagnose and support legacy localized LET formulas.
+          edit("src/functions/FxLet.cpp", lambda s: replace(s,
+              "splitTopLevel(const std::wstring& s)",
+              "splitTopLevel(const std::wstring& s, wchar_t separator)"))
+          edit("src/functions/FxLet.cpp", lambda s: replace(s,
+              "case L',':\n                    if (paren == 0 && brace == 0 && brack == 0)",
+              "case L',':\n                case L';':\n                    if (c == separator && paren == 0 && brace == 0 && brack == 0)"))
+          edit("src/functions/FxLet.cpp", lambda s: replace(s,
+              "            if (rc1 != 0) return returnValue(CellError::Value);\n            auto [fml, rc2] = tryCallExcel(kXlfGetCell, 41, caller);\n            if (rc2 != 0) return returnValue(CellError::Value);\n\n            std::wstring inside;\n            if (!extractLetInside(fml.toString(), inside))\n                return returnValue(CellError::Value);\n\n            std::vector<std::wstring> args = splitTopLevel(inside);",
+              "            if (rc1 != 0) return returnValue(ExcelObj(std::wstring_view(L\"LET: CALLER\")));\n            std::wstring inside;\n            auto readFormula = [&](int kind) -> bool\n            {\n                try\n                {\n                    auto [fml, rc] = tryCallExcel(kXlfGetCell, kind, caller);\n                    return rc == 0 && extractLetInside(fml.toString(), inside);\n                }\n                catch (...) { return false; }\n            };\n            if (!readFormula(41) && !readFormula(6))\n                return returnValue(ExcelObj(std::wstring_view(L\"LET: GET.CELL\")));\n\n            auto args = splitTopLevel(inside, L';');\n            const bool local = args.size() > 1;\n            if (!local) args = splitTopLevel(inside, L',');\n            if (local)\n            {\n                // Normalize decimal commas for COM Evaluate, excluding quoted text.\n                for (auto& arg : args)\n                {\n                    bool quoted = false;\n                    for (size_t i = 0; i < arg.size(); ++i)\n                    {\n                        if (arg[i] == L'\"') quoted = !quoted;\n                        if (!quoted && arg[i] == L',' && i > 0 && i + 1 < arg.size() &&\n                            arg[i-1] >= L'0' && arg[i-1] <= L'9' && arg[i+1] >= L'0' && arg[i+1] <= L'9')\n                            arg[i] = L'.';\n                    }\n                }\n            }"))
+          edit("src/functions/FxLet.cpp", lambda s: replace(s,
+              "if (args.size() < 3 || (args.size() % 2) == 0)   // name,value,...,calc (odd ≥ 3)\n                return returnValue(CellError::Value);",
+              "if (args.size() < 3 || (args.size() % 2) == 0)   // name,value,...,calc (odd >= 3)\n                return returnValue(ExcelObj(std::wstring_view(L\"LET: ARGUMENTOS\")));"))
+          edit("src/functions/FxLet.cpp", lambda s: replace(s,
+              "if (!comEvaluate(finalFormula, result))\n                return returnValue(ExcelObj(std::wstring_view(finalFormula)));   // fallback",
+              "if (!comEvaluate(finalFormula, result))\n                return returnValue(ExcelObj(std::wstring_view(L\"LET: EVALUATE\")));"))
+          edit("src/functions/FxLet.cpp", lambda s: replace(s,
+              "try { return doLet(); }\n                catch (...) { return returnValue(CellError::Value); }",
+              "try { return doLet(); }\n                catch (...) { return returnValue(ExcelObj(std::wstring_view(L\"LET: EXCECAO\"))); }"))
           edit("src/core/Registry.h", lambda s: region(s,
               "        // EG.<F> / x<F> / <F> per host",
               "        // NOTE: we do NOT register",
