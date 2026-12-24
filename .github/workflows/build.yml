@@ -22,7 +22,7 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive `
-            -Path "EGToolsPP-ptBR-FILTRO-correcao-experimental.zip" `
+            -Path "EGToolsPP-1.8.253-ptBR-FILTRO-ponto-source.zip" `
             -DestinationPath "source" -Force
 
       - name: Registrar somente funcoes em portugues
